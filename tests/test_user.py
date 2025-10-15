@@ -1,23 +1,42 @@
+import os
+import tempfile
+from datetime import datetime, timedelta
+
+import pytest
+
+from database.database_manager import DatabaseManager
+from controllers.user_controller import UserController
+from controllers.project_controller import ProjectController
+from controllers.task_controller import TaskController
+
+
 class TestUserController:
     """Тесты для UserController"""
 
     def setup_method(self):
         """Настройка перед каждым тестом"""
         self.temp_db = tempfile.NamedTemporaryFile(delete=False, suffix=".db")
+        self.temp_db.close()                          # Windows fix
         self.db_manager = DatabaseManager(self.temp_db.name)
         self.db_manager.create_tables()
         self.controller = UserController(self.db_manager)
 
     def teardown_method(self):
         self.db_manager.close()
-        os.unlink(self.temp_db.name)
+        import time
+        for _ in range(10):                 # маленький retry, пока ОС отпустит lock
+            try:
+                os.unlink(self.temp_db.name)
+                break
+            except PermissionError:
+                time.sleep(0.05)
 
     def test_add_user(self):
         """Тест добавления пользователя"""
         user_id = self.controller.add_user(
             "new_user",
             "new_user@example.com",
-            "developer"
+            "developer",
         )
 
         assert user_id is not None
@@ -34,7 +53,7 @@ class TestUserController:
         user_id = self.controller.add_user(
             "user_for_get",
             "user@example.com",
-            "manager"
+            "manager",
         )
 
         user = self.controller.get_user(user_id)
@@ -44,7 +63,7 @@ class TestUserController:
 
     def test_get_all_users(self):
         """Тест получения всех пользователей"""
-        # Добавляем несколько пользователей
+        # Добавляем нескольких пользователей
         self.controller.add_user("user1", "user1@example.com", "developer")
         self.controller.add_user("user2", "user2@example.com", "manager")
 
@@ -62,7 +81,7 @@ class TestUserController:
         user_id = self.controller.add_user(
             "old_username",
             "old@example.com",
-            "developer"
+            "developer",
         )
 
         # Обновляем пользователя
@@ -70,7 +89,7 @@ class TestUserController:
             user_id,
             username="new_username",
             email="new@example.com",
-            role="manager"
+            role="manager",
         )
 
         # Проверяем изменения
@@ -84,13 +103,14 @@ class TestUserController:
         user_id = self.controller.add_user(
             "user_for_delete",
             "delete@example.com",
-            "developer"
+            "developer",
         )
 
         # Удаляем пользователя
-        self.controller.delete_user(user_id)
+        ok = self.controller.delete_user(user_id)
+        assert ok is True
 
-        # Проверяем, что пользователь удален
+        # Проверяем, что пользователь удалён
         user = self.controller.get_user(user_id)
         assert user is None
 
@@ -98,15 +118,32 @@ class TestUserController:
         """Тест получения задач пользователя"""
         user_id = self.controller.add_user("task_user", "task@example.com", "developer")
 
-        # Создаем проект и задачи
+        # Создаём проект и задачи
         project_controller = ProjectController(self.db_manager)
         project_id = project_controller.add_project(
-            "Проект для задач", "Описание", datetime.now(), datetime.now() + timedelta(days=10)
+            "Проект для задач",
+            "Описание",
+            datetime.now(),
+            datetime.now() + timedelta(days=10),
         )
 
         task_controller = TaskController(self.db_manager)
-        task_controller.add_task("Задача 1", "Описание", 1, datetime.now() + timedelta(days=1), project_id, user_id)
-        task_controller.add_task("Задача 2", "Описание", 1, datetime.now() + timedelta(days=1), project_id, user_id)
+        task_controller.add_task(
+            "Задача 1",
+            "Описание",
+            1,
+            datetime.now() + timedelta(days=1),
+            project_id,
+            user_id,
+        )
+        task_controller.add_task(
+            "Задача 2",
+            "Описание",
+            1,
+            datetime.now() + timedelta(days=1),
+            project_id,
+            user_id,
+        )
 
         tasks = self.controller.get_user_tasks(user_id)
         assert isinstance(tasks, list)
@@ -114,3 +151,7 @@ class TestUserController:
 
         for task in tasks:
             assert task.assignee_id == user_id
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])
